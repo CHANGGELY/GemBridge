@@ -4,7 +4,7 @@
 
 GemBridge es un servidor MCP local (`/mcp`, OAuth 2.1 + Bearer) y gateway de tareas asíncronas (`/v1/*`, `/jobs`) que permite a clientes web en la nube como **Gemini Web**, **Claude Web** y **Meta Muse** trabajar directamente sobre tus repositorios locales por HTTPS.
 No requiere dominio propio, usa solo 2 dependencias de Python (`starlette` y `uvicorn`) y unifica servidores MCP locales (`stdio`) y remotos (Streamable HTTP) tras un único punto de acceso.
-Incluye instantáneas automáticas antes de cada modificación con reversión en un clic, cambio de perfiles de permisos en vivo, códigos de emparejamiento de un solo uso y una consola web local (`/ui`).
+Incluye instantáneas automáticas antes de cada modificación con reversión en un clic, topología orbital arrastrable a 60fps en `/ui`, puente `stdio` local de 5 herramientas para IDEs (`gembridge mcp setup`), reemplazo atómico OAuth sin fugas y cambio de perfiles en vivo.
 
 ## Inicio rápido
 
