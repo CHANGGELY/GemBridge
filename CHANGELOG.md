@@ -4,6 +4,12 @@ All notable changes to **GemBridge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2026-12-28
+
+### Fixed
+- **Python 3.11 Syntax Compatibility in `gateway/mcp_stdio.py`**:
+  - Extracted `urllib.parse.quote(..., safe=":/\\")` out of an f-string expression in `_read_offline_collab_snapshot()` so `gateway/mcp_stdio.py` compiles and runs cleanly on Python 3.11 (avoiding PEP 701 backslash-in-f-string `SyntaxError` on Python `< 3.12`).
+
 ## [0.14.0] - 2026-12-28
 
 ### Added

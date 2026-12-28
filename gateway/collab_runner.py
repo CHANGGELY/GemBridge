@@ -1910,7 +1910,7 @@ class CollabAutoRunner:
                 {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "gembridge-collab-runner", "version": "0.14.0"},
+                    "clientInfo": {"name": "gembridge-collab-runner", "version": "0.14.1"},
                 },
             )
             if proc.stdin is not None:
@@ -2396,7 +2396,7 @@ class CollabAutoRunner:
                     {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {},
-                        "clientInfo": {"name": "gembridge-ai-judge", "version": "0.14.0"},
+                        "clientInfo": {"name": "gembridge-ai-judge", "version": "0.14.1"},
                     },
                 )
                 if proc.stdin is not None:

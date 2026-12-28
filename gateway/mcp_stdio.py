@@ -511,7 +511,8 @@ def _read_offline_collab_snapshot(home_dir: Path, *, batch_id: str = "") -> dict
         return {"batches": [], "active_batch": None, "tasks": [], "all_tasks": [], "runners": [], "prefs": {}}
     conn: sqlite3.Connection | None = None
     try:
-        uri = f"file:{urllib.parse.quote(str(db_path.resolve()), safe=':/\\')}?mode=ro"
+        quoted_db = urllib.parse.quote(str(db_path.resolve()), safe=":/\\")
+        uri = f"file:{quoted_db}?mode=ro"
         conn = sqlite3.connect(uri, uri=True, timeout=2.0)
         conn.row_factory = sqlite3.Row
         batches = [
