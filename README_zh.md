@@ -1,4 +1,4 @@
-# GemBridge
+# <img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" width="38" height="38" align="absmiddle" alt="GemBridge logo">&nbsp;GemBridge
 
 [![PyPI](https://img.shields.io/pypi/v/gembridge)](https://pypi.org/project/gembridge/)
 [![CI](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml)
@@ -10,7 +10,7 @@
 
 GemBridge 让 **Gemini 网页端**、**Claude 网页端**、**Meta Muse** 等云端 AI 通过 HTTPS 安全读写并测试你本机的代码仓库，还能与本地编程智能体无损接力。它基于 Python 3.11+（仅 2 个核心依赖），内置改前自动快照、一键回滚与本机控制面板 `http://127.0.0.1:8787/ui`。
 
-![GemBridge v0.14 实机演示：60fps 可拖拽轨道星图拓扑、5 工具本地 IDE Stdio MCP 桥、2 分钟 OAuth 配对与零泄露重连替换、统一 MCP Hub 与自动快照 Diff 回滚](https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif)
+![GemBridge v0.14 实机演示：60fps 可拖拽轨道星图拓扑、5 工具本地 IDE Stdio MCP 桥、2 分钟 OAuth 配对与零泄露重连替换、统一 MCP Hub 与自动快照 Diff 回滚](https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif?v=0.14.1)
 
 ## 快速开始
 

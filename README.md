@@ -1,4 +1,4 @@
-# GemBridge
+# <img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" width="38" height="38" align="absmiddle" alt="GemBridge logo">&nbsp;GemBridge
 
 [![PyPI](https://img.shields.io/pypi/v/gembridge)](https://pypi.org/project/gembridge/)
 [![CI](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml)
@@ -10,7 +10,7 @@
 
 GemBridge lets cloud AI web clients like **Gemini Web**, **Claude Web**, and **Meta Muse** read, edit, and test your local repositories safely over HTTPS, and hand off seamlessly with local coding agents. It runs on Python 3.11+ with two core dependencies, automatic file snapshots with 1-click rollback, and a local control console at `http://127.0.0.1:8787/ui`.
 
-![GemBridge v0.14 Demo: 60fps draggable orbital multi-client topology, 5-tool local IDE stdio MCP bridge, 2-min OAuth pairing & zero-leak client replace, unified MCP Hub, and snapshot diff rollback](https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif)
+![GemBridge v0.14 Demo: 60fps draggable orbital multi-client topology, 5-tool local IDE stdio MCP bridge, 2-min OAuth pairing & zero-leak client replace, unified MCP Hub, and snapshot diff rollback](https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif?v=0.14.1)
 
 ## Quickstart
 
