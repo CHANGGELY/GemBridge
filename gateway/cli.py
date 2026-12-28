@@ -1555,6 +1555,56 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tok = sub.add_parser("token", help="Copy TASK_GATEWAY_TOKEN to clipboard without printing it")
     p_tok.add_argument("--home", default="", help="Control-plane home dir (default: ~/.local-agent-gateway)")
 
+    p_mcp = sub.add_parser("mcp", help="Run the thin local IDE stdio MCP bridge or configure IDE MCP clients")
+    mcp_sub = p_mcp.add_subparsers(dest="mcp_cmd")
+
+    p_mcp_run = mcp_sub.add_parser("run", help="Run UTF-8 stdio JSON-RPC 2.0 MCP bridge to local GemBridge")
+    p_mcp_run.add_argument(
+        "--preset",
+        choices=("ide", "hub", "collab", "full"),
+        default="ide",
+        help="Tool exposure preset (default: ide = status + control + dispatch + collab_board + memory_manage)",
+    )
+    p_mcp_run.add_argument("--home", default="", help="Control-plane home dir (default: ~/.local-agent-gateway)")
+    p_mcp_run.add_argument("--port", type=int, default=0, help="Override local GemBridge port (default: from gateway.env or 8787)")
+    p_mcp_run.add_argument(
+        "--with-app",
+        action="store_true",
+        help="Opt-in to legacy SEP-1865 MCP App (gembridge_cockpit + ui://gembridge/collab.html)",
+    )
+    p_mcp_run.add_argument(
+        "--no-app",
+        action="store_true",
+        help="Disable SEP-1865 MCP App (already off by default)",
+    )
+
+    p_mcp_setup = mcp_sub.add_parser("setup", help="Idempotently register GemBridge stdio MCP into local IDE clients")
+    p_mcp_setup.add_argument(
+        "--target",
+        choices=("all", "antigravity", "claude-code", "codex", "cursor", "vscode", "opencode"),
+        default="all",
+        help="Target IDE client (default: all detected clients)",
+    )
+    p_mcp_setup.add_argument(
+        "--preset",
+        choices=("ide", "hub", "collab", "full"),
+        default="ide",
+        help="Tool preset written into IDE MCP config (default: ide)",
+    )
+    p_mcp_setup.add_argument(
+        "--command-mode",
+        choices=("python", "uvx"),
+        default="python",
+        help="Launcher command style written into IDE MCP config (default: python)",
+    )
+    p_mcp_setup.add_argument("--home", default="", help="Optional custom GemBridge home dir to bind")
+    p_mcp_setup.add_argument("--port", type=int, default=0, help="Optional explicit port override to bind")
+    p_mcp_setup.add_argument("--with-app", action="store_true", help="Opt-in to legacy SEP-1865 MCP App in generated args")
+    p_mcp_setup.add_argument("--no-app", action="store_true", help="Disable SEP-1865 MCP App (already off by default)")
+    p_mcp_setup.add_argument("--dry-run", action="store_true", help="Preview config changes without writing files")
+    p_mcp_setup.add_argument("--uninstall", action="store_true", help="Remove the gembridge MCP entry cleanly")
+    p_mcp_setup.add_argument("--json", action="store_true", help="Output setup results as JSON")
+
     for passthrough in ("init", "verify", "status", "stop", "restart", "rotate-token"):
         p_pt = sub.add_parser(passthrough, help=f"Delegate to GemBridge {passthrough}", add_help=False)
         p_pt.add_argument("rest", nargs=argparse.REMAINDER)
@@ -1636,6 +1686,39 @@ def main(argv: list[str] | None = None) -> None:
             f"[ERROR] Clipboard utility not available. Open http://127.0.0.1:{port}/ui, "
             f"use 'gembridge pair', or read {env_file} privately."
         )
+    if args.cmd == "mcp":
+        from gateway import mcp_stdio
+
+        if args.mcp_cmd == "run":
+            home_arg = Path(args.home).expanduser().resolve() if args.home else None
+            sys.exit(
+                mcp_stdio.run_stdio_bridge(
+                    preset=args.preset,
+                    home_dir=home_arg,
+                    port=int(args.port or 0),
+                    enable_app=bool(args.with_app) and not bool(args.no_app),
+                )
+            )
+        if args.mcp_cmd == "setup":
+            home_arg = Path(args.home).expanduser().resolve() if args.home else None
+            results = mcp_stdio.setup_mcp_clients(
+                target=args.target,
+                preset=args.preset,
+                home_dir=home_arg,
+                port=int(args.port or 0),
+                enable_app=bool(args.with_app) and not bool(args.no_app),
+                command_mode=args.command_mode,
+                dry_run=bool(args.dry_run),
+                uninstall=bool(args.uninstall),
+            )
+            if args.json:
+                print(json.dumps({"ok": True, "results": results}, ensure_ascii=False, indent=2))
+            else:
+                for row in results:
+                    bk = f" (backup: {row['backup']})" if row.get("backup") else ""
+                    print(f"[{row['status']}] {row['target']}: {row['path']}{bk}")
+            sys.exit(0)
+        parser.parse_args(["mcp", "--help"])
 
     parser.print_help()
     sys.exit(0)

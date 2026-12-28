@@ -496,6 +496,7 @@ def create_app(
         ),
         on_session_end=ctx.context_engine.purge_session if ctx.context_engine is not None else None,
         on_principal_revoke=ctx.context_engine.purge_principal if ctx.context_engine is not None else None,
+        on_local_client_seen=lambda info: ctx.record_local_mcp_client(**info),
         handlers=mcp_handlers,
     )
 

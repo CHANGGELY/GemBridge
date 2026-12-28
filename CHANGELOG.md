@@ -4,6 +4,28 @@ All notable changes to **GemBridge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-28
+
+### Added
+- **Interactive Circular Multi-Client Hub Topology & Brand Refresh (`gateway/brand.py`, `gateway/context.py`, `gateway/mcp/{__init__,transport}.py`, `gateway/task_gateway.py`, `gateway/ui_bridge.py`, `gateway/ui_assets/`)**:
+  - Redesigned the `/ui` **Collab** tab around a live draggable circular orbital topology centered on the M6 Porcelain Hardware `GemBridge Hub` orb with custom vendor satellite medallions (`Gemini`, `Muse`, `Claude`, local IDEs), 360-degree radial anchor tethers, directional blue message-flow animations driven by `collab_board` traffic, `localStorage` layout persistence with 1-click reset, automatic hiding of expired (`active_tokens=0`, >24h inactive) zombie grants from the live star map, and inline node detail cards with direct **Replace**, **Alias**, and **Revoke** actions.
+  - Added zero-new-route local MCP client presence tracking (`local_mcp_clients` in `/_local/api/overview`, respecting `X-GemBridge-Client`, `X-GemBridge-Transport`, and `X-GemBridge-Skip-Presence: 1`), leading-zero peer alias normalization (`gemini-1` == `gemini-01`), and a collapsible left navigation rail across all 6 UI locales (`en`, `zh`, `zh-TW`, `ja`, `es`, `ko`).
+- **Focused 5-Tool Local IDE Stdio MCP Bridge & One-Command Installer (`gateway/mcp_stdio.py`, `gateway/cli.py`, `gateway/mcp_discovery.py`, `gateway/ui_assets/mcp_app_collab.html`)**:
+  - Added `gembridge mcp run` (default `--preset ide`, zero cloud `/mcp` schema overhead) exposing 5 focused local tools (`gembridge_status`, `gembridge_control`, `gembridge_dispatch`, `collab_board`, `memory_manage`) plus optional `--preset hub` / `--preset full` and opt-in SEP-1865 MCP App (`--enable-app`).
+  - Added idempotent, zero-secret `gembridge mcp setup` / `uninstall` for Antigravity, Cursor, Codex CLI, Claude Code, VS Code, and OpenCode with automatic `.gembridge-backup` snapshots and a Hub self-import loop guard (`_is_self_gembridge_stdio_spec`) in `mcp_discovery.py`.
+  - Added provider-neutral `gembridge_dispatch` (`list` / `ask` / `review` / `research` / `status`) for dispatching read-only Q&A, multi-peer parallel reviews, and async background research to configured custom stdio MCP workers (`collab_workers.json`) or installed local read-only CLIs, synced onto `collab_board` so the live Topology illuminates message direction automatically.
+- **Experimental Fail-Closed Event-Driven `collab_board` Auto-Reply Relay (`gateway/collab_runner.py`, `gateway/routes/state.py`, `gateway/ui_bridge.py`, `docs/CONFIGURATION.md`)**:
+  - Added an opt-in (default OFF) event-driven worker auto-reply relay for `collab_board` posts addressed to a configured custom worker's `topology_peer` / `aliases`, enforced by 4 Fail-Closed guardrails: explicit non-wildcard `allowed_senders`, anti-ping-pong (`principal_id="auto-worker:<id>"`, `allow_auto_chain=false` default, anti-self-loop, `[DONE]`/`[WAIT_CHIEF]` stop markers), pure-text read-only `ask` execution with untrusted-data framing and `ctx.redact()` scrubbing, and bounded concurrency/cooldown/turn/hourly budgets.
+- **Zero-Leak `/oauth/authorize` Same-Alias Auto-Replacement & Loopback Slot-Targeted Pairing Codes (`gateway/oauth_server.py`, `gateway/oauth_i18n.py`, `gateway/ui_bridge.py`, `gateway/mcp_stdio.py`, `gateway/ui_assets/`)**:
+  - Added a zero-JS, zero-enumeration `replace_existing` checkbox (default checked, 6 locales) on `/oauth/authorize`: when reconnecting with an existing client label, old grants with the same case-insensitive alias are atomically revoked and cache-evicted inside `exchange_code()` only after PKCE S256 succeeds (never on aborted callbacks, never leaking existing grants on unauthenticated GET, and ignoring any forged form `replace_family_id`).
+  - Added server-bound `replace_family_id` on loopback `POST /_local/api/oauth/pairing-code` (automatically inheriting the target grant's alias and `max_profile`, returning `404` on unknown IDs) wired to 1-click **Replace** buttons in `/ui` Overview and Topology detail cards as well as `gembridge_control(action="generate_pairing_code", client=...)`, plus instant `/ui` SSE refresh on OAuth replacement.
+- **Multi-Judge Parallel Cross-Review Panel & Antigravity Plugin Skill Discovery (`gateway/collab_runner.py`, `gateway/collab_dag.py`, `gateway/config.py`, `gateway/context_substrate.py`)**:
+  - Added parallel 2-to-3-engine independent review panels (`review_panel_size`) with conservative consensus aggregation (`safe` / `caution` / `reject` + disagreement tracking) and extended Antigravity `plugins/` MCP and `SKILL.md` discovery to respect `config.json` and `plugin.json` disabled states.
+
+### Fixed
+- **Loopback `/ui` CSRF Extraction Past 256 KB in `mcp_stdio.py` (`gateway/mcp_stdio.py`)**:
+  - Raised `_fetch_loopback_ui_csrf()` HTML read limit from `256 KiB` to `4 MiB` (plus `Authorization: Bearer` forwarding on loopback POSTs) so `const UI_CSRF` placed after the 6 inlined UI locale bundles (~380 KB) is never truncated, eliminating `HTTP 403 csrf_invalid` on `gembridge_control` mutations.
+
 ## [0.13.1] - 2026-12-24
 
 ### Fixed

@@ -1299,6 +1299,7 @@ def _build_local_ui_overview(ctx: GatewayContext) -> dict[str, Any]:
         "checkpoints": cps_ui,
         "oauth": oauth_summary,
         "oauth_grants": oauth_grants,
+        "local_mcp_clients": ctx.list_recent_local_clients(),
         "jobs": jobs,
         "audit": _read_recent_audit_events(ctx, 40),
     }
@@ -1742,7 +1743,8 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
             return blocked
         ttl_sec = 120
         alias = ""
-        max_profile = "inherit"
+        max_profile: str | None = None
+        replace_family_id = ""
         raw_body = await request.body()
         if raw_body and raw_body.strip():
             try:
@@ -1758,6 +1760,8 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                     return JSONResponse({"ok": False, "error": "Invalid ttl_sec"}, status_code=400, headers=_LOCAL_NO_STORE)
             if "alias" in body and body["alias"] is not None:
                 alias = str(body["alias"]).strip()
+            if "replace_family_id" in body and body["replace_family_id"] is not None:
+                replace_family_id = str(body["replace_family_id"]).strip()
             if "max_profile" in body and body["max_profile"] is not None:
                 try:
                     max_profile = normalize_grant_profile(body["max_profile"], default="inherit", strict=True)
@@ -1769,20 +1773,32 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                 ttl_sec=ttl_sec,
                 alias=alias,
                 max_profile=max_profile,
+                replace_family_id=replace_family_id,
             )
+        except KeyError as exc:
+            return JSONResponse({"ok": False, "error": ctx.redact(str(exc))}, status_code=404, headers=_LOCAL_NO_STORE)
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": ctx.redact(str(exc))}, status_code=400, headers=_LOCAL_NO_STORE)
         except Exception as exc:
             return JSONResponse({"ok": False, "error": ctx.redact(str(exc))}, status_code=500, headers=_LOCAL_NO_STORE)
-        eff_profile = res.get("max_profile", max_profile)
+        eff_profile = res.get("max_profile", max_profile or "inherit")
+        eff_replace_fid = str(res.get("replace_family_id") or "")
+        eff_replace_alias = str(res.get("replace_alias") or "")
         mcp_url = _compute_live_mcp_url(ctx)
+        audit_payload: dict[str, Any] = {
+            "ttl_sec": int(res.get("ttl_sec", ttl_sec)),
+            "alias": res.get("alias", ""),
+            "max_profile": eff_profile,
+        }
+        if eff_replace_fid:
+            audit_payload["replace_family_id"] = eff_replace_fid
         audit_event(
             ctx,
             peer_str,
             "POST",
             "/_local/api/oauth/pairing-code",
             200,
-            {"ttl_sec": int(res.get("ttl_sec", ttl_sec)), "alias": res.get("alias", ""), "max_profile": eff_profile},
+            audit_payload,
         )
         notify_ui_changed(ctx, "oauth")
         return JSONResponse(
@@ -1793,6 +1809,8 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                 "ttl_sec": res["ttl_sec"],
                 "alias": res.get("alias", ""),
                 "max_profile": eff_profile,
+                "replace_family_id": eff_replace_fid,
+                "replace_alias": eff_replace_alias,
                 "mcp_url": mcp_url,
             },
             status_code=200,
@@ -2111,6 +2129,10 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
             )
             audit_event(ctx, peer_str, "POST", "/_local/api/collab/post", 200, {"seq": res.get("seq"), "kind": kind, "thread_id": thread_id})
             notify_ui_changed(ctx, "collab")
+            try:
+                collab_runner_mod.maybe_trigger_board_auto_reply(ctx, res.get("post"))
+            except Exception:
+                pass
             return JSONResponse(res, status_code=200, headers=_LOCAL_NO_STORE)
         except PermissionError as exc:
             return JSONResponse({"ok": False, "error": ctx.redact(str(exc))}, status_code=403, headers=_LOCAL_NO_STORE)
@@ -2320,6 +2342,8 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                     default_repo=body["default_repo"] if "default_repo" in body else None,
                     default_engine=body["default_engine"] if "default_engine" in body else None,
                     default_reviewer=body["default_reviewer"] if "default_reviewer" in body else None,
+                    default_reviewers=body["default_reviewers"] if isinstance(body.get("default_reviewers"), list) else None,
+                    review_panel_size=int(body["review_panel_size"]) if body.get("review_panel_size") is not None else None,
                     auto_execute_chat=body["auto_execute_chat"] if "auto_execute_chat" in body else None,
                     auto_ai_review=body["auto_ai_review"] if "auto_ai_review" in body else None,
                 )
@@ -2526,12 +2550,19 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                     force_reset_rounds=bool(body.get("reset_rounds", False)),
                 )
             elif op == "ai_review":
+                raw_revs = body.get("reviewers") if isinstance(body.get("reviewers"), list) else ()
+                raw_ps = body.get("panel_size")
+                if raw_ps is None:
+                    cur_prefs = await asyncio.to_thread(ctx.collab.dag.get_cockpit_prefs)
+                    raw_ps = int(cur_prefs.get("review_panel_size") or 1)
                 res = await asyncio.to_thread(
                     collab_runner.run_ai_review,
                     dag_mgr=ctx.collab.dag,
                     home_dir=ctx.home_dir,
                     task_id=task_id,
                     preferred_reviewer=str(body.get("reviewer") or ""),
+                    preferred_reviewers=tuple(str(x) for x in raw_revs if str(x).strip()),
+                    panel_size=max(1, min(4, int(raw_ps or 1))),
                     lang=str(body.get("lang") or "zh"),
                 )
             elif op == "steer":
@@ -2870,5 +2901,9 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
         Route("/_local/api/collab/dag/tasks", handle_local_collab_dag_task_add, methods=["POST"]),
         Route("/_local/api/collab/dag/tasks/{task_id}/action", handle_local_collab_dag_task_action, methods=["POST"]),
     ]
+
+    add_revoke_cb = getattr(ctx.oauth_store, "add_on_revoke_callback", None)
+    if callable(add_revoke_cb):
+        add_revoke_cb(lambda _fid=None: notify_ui_changed(ctx, "oauth"))
 
     return [*extra_local_routes, *local_ui_routes]

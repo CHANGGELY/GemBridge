@@ -596,6 +596,10 @@ class GatewayContext:
     _metrics_closed: bool = field(default=False, repr=False)
     _metrics_stop_event: threading.Event = field(default_factory=threading.Event, repr=False)
     _metrics_thread: Any = field(default=None, repr=False)
+    _local_mcp_clients_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _local_mcp_clients: collections.OrderedDict[str, dict[str, Any]] = field(
+        default_factory=collections.OrderedDict, repr=False
+    )
 
     def __post_init__(self) -> None:
         if not self._home_dir_canon_key:
@@ -722,6 +726,54 @@ class GatewayContext:
             if stop:
                 self._metrics_closed = True
                 self._metrics_flushing = False
+
+    def record_local_mcp_client(
+        self,
+        *,
+        client_id: str,
+        name: str,
+        transport: str = "http",
+        endpoint: str = "/mcp",
+        method: str = "",
+    ) -> None:
+        clean_name = "".join(ch for ch in " ".join(str(name or "").split()) if ord(ch) >= 32 and ord(ch) != 127).strip()[:64]
+        if not clean_name:
+            clean_name = "Local MCP"
+        slug = re.sub(r"[^a-z0-9._-]+", "-", clean_name.lower()).strip("-")[:48] or "local-mcp"
+        raw_cid = str(client_id or "").strip().lower()
+        clean_cid = re.sub(r"[^a-z0-9:._-]+", "-", raw_cid).strip("-")[:64] if raw_cid else f"local:{slug}"
+        clean_transport = "stdio" if str(transport or "").strip().lower() == "stdio" else "http"
+        clean_ep = "/mcp/ro" if str(endpoint or "").strip() == "/mcp/ro" else "/mcp"
+        clean_method = str(method or "").strip()[:48]
+        now_ts = int(time.time())
+        with self._local_mcp_clients_lock:
+            prev = self._local_mcp_clients.get(clean_cid)
+            prev_cnt = int(prev.get("call_count") or 0) if isinstance(prev, dict) else 0
+            first_seen = int(prev.get("first_seen_at") or now_ts) if isinstance(prev, dict) else now_ts
+            self._local_mcp_clients[clean_cid] = {
+                "id": clean_cid,
+                "name": clean_name,
+                "transport": clean_transport,
+                "endpoint": clean_ep,
+                "last_method": clean_method,
+                "first_seen_at": first_seen,
+                "last_seen_at": now_ts,
+                "call_count": prev_cnt + 1,
+            }
+            self._local_mcp_clients.move_to_end(clean_cid)
+            while len(self._local_mcp_clients) > 16:
+                self._local_mcp_clients.popitem(last=False)
+
+    def list_recent_local_clients(self, *, max_age_sec: int = 86400) -> list[dict[str, Any]]:
+        cutoff = int(time.time()) - max(60, int(max_age_sec))
+        with self._local_mcp_clients_lock:
+            items = [
+                dict(entry)
+                for entry in self._local_mcp_clients.values()
+                if int(entry.get("last_seen_at") or 0) >= cutoff
+            ]
+        items.sort(key=lambda x: int(x.get("last_seen_at") or 0), reverse=True)
+        return items
 
     def get_mcp_metrics_snapshot(self) -> dict[str, int]:
         with self.mcp_metrics_lock:
