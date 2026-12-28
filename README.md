@@ -1,4 +1,10 @@
-# <img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" width="38" height="38" align="absmiddle" alt="GemBridge logo">&nbsp;GemBridge
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" alt="GemBridge Logo" width="88" height="88" />
+
+# GemBridge
+
+**Bridge cloud AI web clients (Gemini Web, Claude Web, Meta Muse) and local coding agents safely over HTTPS: 2 Python deps, auto snapshots, and a 60fps orbital `/ui` console.**
 
 [![PyPI](https://img.shields.io/pypi/v/gembridge)](https://pypi.org/project/gembridge/)
 [![CI](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml/badge.svg)](https://github.com/mingzi206-gh/GemBridge/actions/workflows/ci.yml)
@@ -8,9 +14,15 @@
 
 **English** | [简体中文](https://github.com/mingzi206-gh/GemBridge/blob/main/README_zh.md) | [繁體中文](https://github.com/mingzi206-gh/GemBridge/blob/main/README_zh-TW.md) | [日本語](https://github.com/mingzi206-gh/GemBridge/blob/main/README_ja.md) | [Español](https://github.com/mingzi206-gh/GemBridge/blob/main/README_es.md) | [한국어](https://github.com/mingzi206-gh/GemBridge/blob/main/README_ko.md) | [Security Policy](https://github.com/mingzi206-gh/GemBridge/blob/main/SECURITY.md) | [Changelog](https://github.com/mingzi206-gh/GemBridge/blob/main/CHANGELOG.md)
 
-GemBridge lets cloud AI web clients like **Gemini Web**, **Claude Web**, and **Meta Muse** read, edit, and test your local repositories safely over HTTPS, and hand off seamlessly with local coding agents. It runs on Python 3.11+ with two core dependencies, automatic file snapshots with 1-click rollback, and a local control console at `http://127.0.0.1:8787/ui`.
+<br/>
 
-![GemBridge v0.14 Demo: 60fps draggable orbital multi-client topology, 5-tool local IDE stdio MCP bridge, 2-min OAuth pairing & zero-leak client replace, unified MCP Hub, and snapshot diff rollback](https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif?v=0.14.1)
+<img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/demo.gif?v=0.14.1" alt="GemBridge v0.14 Demo: 60fps draggable orbital multi-client topology, 5-tool local IDE stdio MCP bridge, 2-min OAuth pairing & zero-leak client replace, unified MCP Hub, and snapshot diff rollback" width="100%" />
+
+<sub>Runs locally on Python 3.11+ with two core dependencies (<code>starlette</code>, <code>uvicorn</code>) and a 6-language loopback control console at <code>http://127.0.0.1:8787/ui</code>.</sub>
+
+</div>
+
+---
 
 ## Quickstart
 

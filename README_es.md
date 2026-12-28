@@ -1,6 +1,14 @@
-# <img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" width="38" height="38" align="absmiddle" alt="GemBridge logo">&nbsp;GemBridge
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/mingzi206-gh/GemBridge/main/assets/logo.png?v=0.14.1" alt="GemBridge Logo" width="88" height="88" />
+
+# GemBridge
 
 [English](https://github.com/mingzi206-gh/GemBridge/blob/main/README.md) | [简体中文](https://github.com/mingzi206-gh/GemBridge/blob/main/README_zh.md) | [繁體中文](https://github.com/mingzi206-gh/GemBridge/blob/main/README_zh-TW.md) | [日本語](https://github.com/mingzi206-gh/GemBridge/blob/main/README_ja.md) | **Español** | [한국어](https://github.com/mingzi206-gh/GemBridge/blob/main/README_ko.md) | [Security Policy](https://github.com/mingzi206-gh/GemBridge/blob/main/SECURITY.md) | [Changelog](https://github.com/mingzi206-gh/GemBridge/blob/main/CHANGELOG.md)
+
+</div>
+
+---
 
 GemBridge es un servidor MCP local (`/mcp`, OAuth 2.1 + Bearer) y gateway de tareas asíncronas (`/v1/*`, `/jobs`) que permite a clientes web en la nube como **Gemini Web**, **Claude Web** y **Meta Muse** trabajar directamente sobre tus repositorios locales por HTTPS.
 No requiere dominio propio, usa solo 2 dependencias de Python (`starlette` y `uvicorn`) y unifica servidores MCP locales (`stdio`) y remotos (Streamable HTTP) tras un único punto de acceso.
