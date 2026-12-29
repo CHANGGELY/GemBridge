@@ -56,6 +56,21 @@ from .oauth_i18n import (
     resolve_oauth_lang,
 )
 
+def _env_bool(name: str) -> bool:
+    return str(os.environ.get(name, "") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# Opt-in "refresh reuse" mode (default OFF) for long-lived single-user pairings.
+#   OFF: OAuth 2.1 §4.3.1 strict behavior — a rotated refresh token replayed after the grace
+#        window revokes its whole token family.
+#   ON : a stale refresh token (web-AI clients retrying minutes/hours later, or another
+#        browser tab still holding an older token) mints a fresh pair in the same family
+#        instead of revoking everything, so the user does not have to re-pair. Rotated
+#        tombstones then live until their own refresh expiry (180-day sliding TTL, 2000-row
+#        cap) instead of being age-pruned after 24h, and the default grace window is 90s.
+OAUTH_REFRESH_REUSE = _env_bool("TASK_GATEWAY_OAUTH_REFRESH_REUSE")
+
+
 def _default_refresh_grace_s() -> float:
     raw = os.environ.get("TASK_GATEWAY_OAUTH_REFRESH_GRACE_SEC", "").strip()
     if raw:
@@ -63,13 +78,13 @@ def _default_refresh_grace_s() -> float:
             return max(0.0, min(300.0, float(raw)))
         except ValueError:
             pass
-    return 30.0
+    return 90.0 if OAUTH_REFRESH_REUSE else 30.0
 
 
 OAUTH_ACCESS_TTL_S = 86400  # 24 hours
-OAUTH_REFRESH_TTL_S = 30 * 86400  # 30 days
+OAUTH_REFRESH_TTL_S = (180 if OAUTH_REFRESH_REUSE else 30) * 86400  # sliding refresh lifetime
 OAUTH_REFRESH_GRACE_S = _default_refresh_grace_s()  # multi-tab refresh rotation grace window
-OAUTH_ROTATED_REPLAY_RETENTION_S = 86400.0  # keep rotated rows 24h for family replay detection
+OAUTH_ROTATED_REPLAY_RETENTION_S = 86400.0  # keep rotated rows 24h for family replay detection (strict mode)
 OAUTH_CODE_TTL_S = 300  # 5 minutes
 OAUTH_CSRF_TTL_S = 600  # 10 minutes
 OAUTH_PAIRING_TTL_S = 120  # 2 minutes
@@ -77,7 +92,7 @@ MAX_ACTIVE_PAIRING_CODES = 5
 PAIRING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 _PAIRING_CODE_RE = re.compile(r"^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$")
 MAX_OAUTH_CLIENTS = 200
-MAX_OAUTH_TOKENS = 500
+MAX_OAUTH_TOKENS = 2000 if OAUTH_REFRESH_REUSE else 500
 MAX_DCR_PER_IP_5M = 20
 MAX_FORM_BODY_BYTES = 32 * 1024
 SUPPORTED_TOKEN_AUTH_METHODS: tuple[str, ...] = ("none", "client_secret_post", "client_secret_basic")
@@ -1431,7 +1446,10 @@ class OAuthStore:
                 family_id = str(row["family_id"] or "").strip()
                 rotated_at = float(row["rotated_at"] or 0.0)
                 if rotated_at > 0.0:
-                    if eff_grace > 0.0 and (now - rotated_at) <= eff_grace:
+                    # Strict mode (default): only inside the grace window. Refresh-reuse mode:
+                    # any rotated refresh token (even long past the grace window) mints a fresh
+                    # pair in the same family instead of falling through to family revocation.
+                    if OAUTH_REFRESH_REUSE or (eff_grace > 0.0 and (now - rotated_at) <= eff_grace):
                         cached = self._grace_cache.get(rh)
                         if (
                             cached is not None
@@ -1477,7 +1495,9 @@ class OAuthStore:
                             "scope": row["scope"] or "mcp:tools",
                         }
                         self._grace_cache[rh] = (
-                            rotated_at + eff_grace,
+                            # Reuse mode slides the deadline from "now" so repeated retries with the
+                            # same stale token keep receiving the same minted pair.
+                            (now + eff_grace) if OAUTH_REFRESH_REUSE else (rotated_at + eff_grace),
                             str(row["client_id"]),
                             self.api_token_fp,
                             family_id,
@@ -1769,11 +1789,20 @@ class OAuthStore:
                 self._evict_access_cache_family_locked(family_id)
 
     def _prune_tokens_locked(self, conn: sqlite3.Connection, now: float) -> int:
-        replay_cutoff = now - max(self.refresh_grace_sec, OAUTH_ROTATED_REPLAY_RETENTION_S)
-        c1 = conn.execute(
-            "DELETE FROM oauth_tokens WHERE refresh_expires_at < ? OR api_token_fp != ? OR (rotated_at > 0 AND rotated_at < ?)",
-            (now, self.api_token_fp, replay_cutoff),
-        )
+        if OAUTH_REFRESH_REUSE:
+            # Reuse mode: rotated rows are not age-pruned — a stale refresh token stays valid
+            # until its own sliding refresh_expires_at, so other tabs/devices holding it can
+            # still rotate instead of hitting invalid_grant (and needing a re-pair).
+            c1 = conn.execute(
+                "DELETE FROM oauth_tokens WHERE refresh_expires_at < ? OR api_token_fp != ?",
+                (now, self.api_token_fp),
+            )
+        else:
+            replay_cutoff = now - max(self.refresh_grace_sec, OAUTH_ROTATED_REPLAY_RETENTION_S)
+            c1 = conn.execute(
+                "DELETE FROM oauth_tokens WHERE refresh_expires_at < ? OR api_token_fp != ? OR (rotated_at > 0 AND rotated_at < ?)",
+                (now, self.api_token_fp, replay_cutoff),
+            )
         c2 = conn.execute(
             """
             DELETE FROM oauth_tokens
