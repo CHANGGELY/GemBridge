@@ -4,6 +4,29 @@ All notable changes to **GemBridge** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2] - 2026-12-29
+
+### Added
+- **Non-Intrusive `/ui` Update Checker, What's New & Notification Filters (`gateway/updater.py`, `gateway/release_notes.py`, `gateway/ui_bridge.py`, `gateway/config.py`, `gateway/context.py`, `gateway/ui_assets/`)**:
+  - Added loopback/authenticated-LAN `GET/POST /_local/api/update-check` (preserving the exact 46 REST routes / 44 handlers budget and proxy `404` isolation) with 24-hour memory and `<LAGK_HOME>/state/update_check.json` caching, strict HTTPS and version-regex validation, `512 KiB` response caps, and full `TASK_GATEWAY_CHECK_UPDATES=0` zero-network opt-out.
+  - Added a restrained sidebar update pill (`#rail-update-pill`) and `#update-dialog` modal across all 6 UI locales (`en`, `zh`, `zh-TW`, `ja`, `es`, `ko`) featuring **What's New** highlights (best-effort GitHub Release API summary with 24h cache for newer releases plus packaged offline bilingual notes for the installed release), **Skip this version** (`skip_version`), **All versions vs Minor & major only** (`notify_level`), and 1-click copyable upgrade commands without any silent background download or browser-side auto-execution.
+- **Explicit `gembridge upgrade` CLI & Cross-Platform Service Lifecycle (`gateway/cli.py`, `gateway/updater.py`, `gateway/service.py`)**:
+  - Added `gembridge upgrade` (`--check`, `--dry-run`, `-y/--yes`, `--version`, `--index-url`, `--no-restart`, `--skip [ver]`, `--unskip`, `--notify-level`, `--task-name`, `--home`, `--json`) with automatic install-method detection (`uv_tool`, `pipx`, `pip_venv`/`pip`, `uvx_ephemeral`, `editable_source`, `personal_adapter`), remote version existence and yanked verification before stopping any running service, non-pollution of latest-version cache on pinned `--version` installs, tightened `is_service_running()` checks (`running`/`active`), safe OS service stop-upgrade-restart (`stop_service`/`start_service`), and Windows `.exe` file-lock guidance while leaving `gateway.env` and `state/` untouched.
+- **Developer Tooling Hygiene (`pyproject.toml`)**:
+  - Added `[tool.ruff]` (`py311`, `E`/`F`/`W`, facade `F401` per-file ignores) and `pytest-xdist>=3.5` under `[project.optional-dependencies] dev`.
+
+### Fixed
+- **Tailscale Funnel Live-Port Hijack Protection (`gateway/cli.py`)**:
+  - Enforced `tunnel_mode = "none"` whenever `--public-url` is explicitly supplied (including `.ts.net` origins), and added `_detect_active_funnel_port()` so `--tunnel auto` refuses to silently overwrite an active Tailscale Funnel proxying another live local port (such as a running production gateway or another service), falling back cleanly unless `--tunnel funnel` is passed explicitly.
+- **MCP Long-Poll Client Timeout Prevention & `npx`/`uvx` Cold-Start Budget (`gateway/mcp/{dispatch,schemas}.py`, `gateway/routes/exec_jobs.py`, `gateway/hub/{manager,stdio_transport}.py`)**:
+  - Unified non-SSE `POST /mcp` `wait_sec` clamping (`<= 15.0s`) across `job_status`, `job_submit`, and `proc_manage` (preserving SSE `progressToken` streaming and direct REST behavior) and aligned all tool hints/schemas from `wait_sec=25` to `wait_sec=15` to stay well inside cloud web client request deadlines.
+  - Extended the default `20.0s` stdio MCP `initialize` handshake budget to `35.0s` for slow cold-start package runners (`npx` / `uvx`) without overriding explicit custom timeouts.
+- **Collab Workbench Reliability & Windows UTF-8 Subprocess Hardening (`gateway/collab_runner.py`, `gateway/collab_dag.py`, `gateway/service.py`, `tests/`)**:
+  - Preserved full cleaned AI responses on read-only / zero-patch Collab tasks in `handoff_files` (`agent-reply.md`) and `agent-summary.md` / `task.summary` instead of discarding them for trailing runner logs.
+  - Fixed `submit_for_review()` to keep `criteria[*]["passed"] = False` whenever `verify_exit_code != 0`.
+  - Added baseline indentation realignment (`_realign_replace_indent`) to `_apply_search_replace_hunk` fuzzy `.strip()` matches so missing outer indentation in web model `REPLACE` blocks no longer produces broken Python indentation.
+  - Added explicit `encoding="utf-8", errors="replace"` across `gateway/service.py` and test subprocess calls to prevent Windows `PYTHONUTF8=1` `_readerthread` `UnicodeDecodeError` crashes on localized GBK output, widened flaky Windows worktree test polling windows, and refreshed `assets/console-overview-dark-zh.png` to a sanitized `v0.14.1` capture.
+
 ## [0.14.1] - 2026-12-28
 
 ### Fixed

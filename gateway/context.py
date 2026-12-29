@@ -520,6 +520,7 @@ class GatewayContext:
     protect_subdir_governance: bool = False
     allow_setup_ui: bool = False
     ui_allow_lan: bool = False
+    check_updates: bool = True
     ui_allowed_cidrs: tuple[Any, ...] = ()
     ui_allowed_hosts: tuple[str, ...] = ()
     search_engine_pref: str = "auto"
@@ -1640,6 +1641,7 @@ def init_context(
     protect_subdir_governance = _get_bool("TASK_GATEWAY_PROTECT_SUBDIR_GOVERNANCE", False)
     allow_setup_ui = _get_bool("TASK_GATEWAY_ALLOW_SETUP_UI", False)
     ui_allow_lan = _get_bool("TASK_GATEWAY_UI_ALLOW_LAN", False)
+    check_updates = _get_bool("TASK_GATEWAY_CHECK_UPDATES", True)
     raw_bind_host = get_setting("TASK_GATEWAY_BIND_HOST", "")
     if raw_bind_host:
         bind_host = cfg.validate_bind_host(raw_bind_host)
@@ -1833,6 +1835,7 @@ def init_context(
         protect_subdir_governance=protect_subdir_governance,
         allow_setup_ui=allow_setup_ui,
         ui_allow_lan=ui_allow_lan,
+        check_updates=check_updates,
         ui_allowed_cidrs=ui_allowed_cidrs,
         ui_allowed_hosts=ui_allowed_hosts,
         search_engine_pref=search_engine_pref,

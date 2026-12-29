@@ -67,6 +67,9 @@ const boardDraft = { scope: "global", thread_id: "default", kind: "directive", t
 let activeGrantFamilyId = "";
 let memDialogState = { mode: "create", id: "", seq: 0 };
 let lastAutoExpandedTrustKey = "";
+let updateCheckData = null;
+let updateCheckInFlight = false;
+let updateCheckAutoScheduled = false;
 
 let lastSig = {
   ovModes: "", glance: "", oauth: "", snippet: "",
@@ -498,6 +501,7 @@ function applyStaticLabels() {
   setText("ob-title", L.obTitle);
   setText("ob-sub", L.obSub);
   applyCollabWorkbenchLabels(L);
+  applyUpdateLabels(L);
   setText("ob-s1-title", L.obS1Title);
   setText("ob-s1-desc", L.obS1Desc);
   document.getElementById("ob-ws-input").placeholder = L.obS1Ph;
@@ -1033,6 +1037,7 @@ async function submitUiLogin(ev) {
     showToast(L.toastLoggedIn);
     startUiEventStream();
     await refresh(false);
+    scheduleInitialUpdateCheck();
     if (currentView === "hub") loadHubPresets(false);
     if (currentView === "memory") ensureMemoryViewLoaded();
   } catch (e) {
@@ -2798,14 +2803,15 @@ function renderActiveView(d) {
 
 function render(d) {
   latestData = d;
-  const fallbackVer = (typeof DEFAULT_VERSION === "string" && DEFAULT_VERSION) ? DEFAULT_VERSION : "0.14.1";
+  const fallbackVer = (typeof DEFAULT_VERSION === "string" && DEFAULT_VERSION) ? DEFAULT_VERSION : "0.14.2";
   const fullVer = "v" + (d.version || fallbackVer);
   const shortVer = fullVer.split("-")[0];
   const verEl = document.getElementById("rail-ver");
   if (verEl) {
     verEl.textContent = shortVer;
-    verEl.title = fullVer;
+    verEl.title = t("upd.railVerTitle", { ver: fullVer });
   }
+  renderUpdatePill();
   setText("rail-port", (window.location.hostname || "127.0.0.1") + ":" + (d.port || ""));
   setText("rail-sync", fmtTime(Date.now() / 1000));
   syncVisibleView();
@@ -4527,6 +4533,29 @@ document.addEventListener("click", async (ev) => {
       return;
     }
     if (act === "manual-refresh") { await refresh(true); return; }
+    if (act === "open-update-dialog") { openUpdateDialog(); return; }
+    if (act === "recheck-update") { await checkForUpdates(true, true); return; }
+    if (act === "upd-set-level") {
+      const lvl = String(actEl.dataset.level || "all");
+      await saveUpdatePreference({ notify_level: lvl });
+      return;
+    }
+    if (act === "upd-toggle-skip") {
+      const d = updateCheckData;
+      if (d && d.latest_version) {
+        const nextSkip = d.is_skipped ? "" : String(d.latest_version);
+        await saveUpdatePreference({ skip_version: nextSkip });
+      }
+      return;
+    }
+    if (act === "upd-copy-cmd") {
+      const cmd = String(actEl.dataset.cmd || "").trim();
+      if (cmd) {
+        await copyText(cmd);
+        showToast(t("upd.toastCopied", { cmd }));
+      }
+      return;
+    }
     if (act === "jump-view") { setView(actEl.dataset.view); return; }
     if (act === "dismiss-gemini-tip") {
       try { localStorage.setItem("gembridge-dismiss-gemini-tip", "1"); } catch (e) {}
@@ -5671,6 +5700,7 @@ syncMemorySubTabUI();
   refresh(false);
   startUiEventStream();
   loadCollabDag(false);
+  scheduleInitialUpdateCheck();
   if (currentView === "hub") {
     loadHubPresets(false);
   }
@@ -5694,6 +5724,383 @@ setInterval(() => {
     tickCollabLiveClocks();
   }
 }, 1000);
+
+/* ==========================================================================
+   Non-Intrusive Update Check & Modal Controller
+   ========================================================================== */
+function scheduleInitialUpdateCheck() {
+  if (updateCheckAutoScheduled || uiLocked) return;
+  updateCheckAutoScheduled = true;
+  setTimeout(() => {
+    if (!uiLocked && !updateCheckData && !updateCheckInFlight) {
+      checkForUpdates(false, false);
+    }
+  }, 1800);
+}
+
+function applyUpdateLabels(L) {
+  const U = L.upd || {};
+  setText("upd-title", U.title || "GemBridge Updates");
+  setText("upd-sub", U.sub || "GemBridge never auto-downloads or runs updates silently. Review new releases and run an explicit upgrade command whenever you are ready.");
+  setText("upd-cur-lbl", U.curLbl || "Installed");
+  setText("upd-lat-lbl", U.latLbl || "Latest on PyPI");
+  setText("upd-level-lbl", U.levelLbl || "Remind me for");
+  setText("upd-lvl-all", U.levelAll || "All versions");
+  setText("upd-lvl-minor", U.levelMinor || "Minor & major only");
+  setText("upd-cmds-head", U.cmdsHead || "Upgrade commands (click to copy)");
+  setText("upd-release-link", U.releaseNotesBtn || "Release notes");
+  setText("upd-close-btn", U.closeBtn || "Close");
+  const recBtn = document.getElementById("upd-recheck-btn");
+  if (recBtn) {
+    recBtn.textContent = updateCheckInFlight ? (U.recheckingBtn || "Checking...") : (U.recheckBtn || "Check now");
+  }
+  renderUpdatePill();
+  const dlg = document.getElementById("update-dialog");
+  if (dlg && dlg.open) renderUpdateDialog();
+}
+
+function renderUpdatePill() {
+  const pill = document.getElementById("rail-update-pill");
+  if (!pill) return;
+  const d = updateCheckData;
+  const showBadge = !!(
+    d &&
+    d.ok &&
+    d.latest_version &&
+    (typeof d.badge_visible === "boolean"
+      ? d.badge_visible
+      : (d.update_available && !d.is_skipped && !d.filtered_by_level))
+  );
+  if (showBadge) {
+    pill.textContent = t("upd.railPill", { ver: d.latest_version });
+    pill.title = t("upd.railPillTitle", { ver: d.latest_version });
+    pill.hidden = false;
+  } else {
+    pill.hidden = true;
+  }
+}
+
+function _safeReleaseHref(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (s.startsWith("https://github.com/mingzi206-gh/GemBridge/releases")) {
+    return s;
+  }
+  return "https://github.com/mingzi206-gh/GemBridge/releases";
+}
+
+function _pickWhatsNewItems(d) {
+  if (!d) return [];
+  if (d.whats_new_source === "local" && d.whats_new_i18n && typeof d.whats_new_i18n === "object") {
+    const isZh = currentLang === "zh" || currentLang === "zh-TW";
+    if (isZh && Array.isArray(d.whats_new_i18n.zh) && d.whats_new_i18n.zh.length) {
+      return d.whats_new_i18n.zh;
+    }
+    if (Array.isArray(d.whats_new_i18n.en) && d.whats_new_i18n.en.length) {
+      return d.whats_new_i18n.en;
+    }
+  }
+  return Array.isArray(d.whats_new) ? d.whats_new : [];
+}
+
+function renderUpdateDialog() {
+  const U = tr().upd || {};
+  const fallbackVer = (typeof DEFAULT_VERSION === "string" && DEFAULT_VERSION) ? DEFAULT_VERSION : "0.14.2";
+  const liveVer = (latestData && latestData.version) ? latestData.version : fallbackVer;
+  const d = updateCheckData;
+  const curVer = (d && d.current_version) ? d.current_version : liveVer;
+  setText("upd-cur-val", "v" + curVer);
+  setText("upd-lat-val", (d && d.latest_version) ? ("v" + d.latest_version) : "--");
+
+  const pill = document.getElementById("upd-state-pill");
+  if (pill) {
+    pill.className = "pill";
+    if (updateCheckInFlight) {
+      pill.textContent = U.stateChecking || "Checking...";
+      pill.classList.add("info");
+    } else if (!d) {
+      pill.textContent = U.stateChecking || "Checking...";
+    } else if (d.enabled === false) {
+      pill.textContent = U.stateDisabled || "Checks disabled";
+    } else if (!d.ok) {
+      pill.textContent = U.stateError || "Check failed";
+      pill.classList.add("warn");
+    } else if (d.update_available && d.is_skipped) {
+      pill.textContent = U.stateSkipped || "Skipped";
+    } else if (d.update_available && d.filtered_by_level) {
+      pill.textContent = U.statePatchIgnored || "Patch ignored";
+    } else if (d.update_available) {
+      pill.textContent = U.stateAvailable || "Update available";
+      pill.classList.add("warn");
+    } else {
+      pill.textContent = U.stateLatest || "Up to date";
+      pill.classList.add("ok");
+    }
+  }
+
+  const metaEl = document.getElementById("upd-meta-line");
+  if (metaEl) {
+    if (!d) {
+      metaEl.textContent = "";
+    } else if (d.enabled === false) {
+      metaEl.textContent = U.metaDisabled || "Update checks are turned off in local gateway settings.";
+    } else {
+      const parts = [];
+      if (d.checked_at) {
+        parts.push(t("upd.metaChecked", {
+          method: d.install_method || "pip",
+          time: fmtTime(d.checked_at)
+        }));
+      }
+      if (d.update_available && d.is_skipped && d.latest_version) {
+        parts.push(t("upd.metaSkipped", { ver: d.latest_version }));
+      } else if (d.update_available && d.filtered_by_level) {
+        parts.push(U.metaPatchIgnored || "Patch updates are muted; sidebar badge will reappear on the next minor or major release.");
+      }
+      if (d.install_method === "personal_adapter") parts.push(U.metaPersonal || "");
+      else if (d.install_method === "editable_source") parts.push(U.metaSource || "");
+      else if (d.install_method === "uvx_ephemeral") parts.push(U.metaUvx || "");
+      metaEl.textContent = parts.filter(Boolean).join(" ");
+    }
+  }
+
+  // What's new section (remote release notes for newer version, or local highlights for installed version)
+  const wnWrap = document.getElementById("upd-whatsnew-wrap");
+  const wnHead = document.getElementById("upd-whatsnew-head");
+  const wnList = document.getElementById("upd-whatsnew-list");
+  if (wnWrap && wnList) {
+    const wnItems = _pickWhatsNewItems(d);
+    if (wnItems.length) {
+      const wnVer = (d && d.whats_new_version) || String(curVer).split("-")[0];
+      if (wnHead) {
+        wnHead.textContent = (d && d.update_available)
+          ? t("upd.whatsNewVer", { ver: wnVer })
+          : t("upd.whatsNewCurrent", { ver: wnVer });
+      }
+      wnList.textContent = "";
+      wnItems.forEach((txt) => {
+        const li = document.createElement("li");
+        li.textContent = String(txt || "");
+        wnList.appendChild(li);
+      });
+      wnWrap.hidden = false;
+    } else {
+      wnWrap.hidden = true;
+    }
+  }
+
+  // Notification level + Skip this version controls
+  const curLevel = (d && d.notify_level === "minor") ? "minor" : "all";
+  const btnAll = document.getElementById("upd-lvl-all");
+  const btnMinor = document.getElementById("upd-lvl-minor");
+  if (btnAll) {
+    btnAll.setAttribute("aria-pressed", String(curLevel === "all"));
+    btnAll.disabled = updateCheckInFlight;
+  }
+  if (btnMinor) {
+    btnMinor.setAttribute("aria-pressed", String(curLevel === "minor"));
+    btnMinor.disabled = updateCheckInFlight;
+  }
+  const skipBtn = document.getElementById("upd-skip-btn");
+  if (skipBtn) {
+    if (d && d.ok && d.update_available && d.latest_version) {
+      skipBtn.hidden = false;
+      skipBtn.disabled = updateCheckInFlight;
+      skipBtn.textContent = d.is_skipped
+        ? t("upd.unskipVerBtn", { ver: d.latest_version })
+        : t("upd.skipVerBtn", { ver: d.latest_version });
+    } else {
+      skipBtn.hidden = true;
+    }
+  }
+
+  setDlgErr("upd-err", (d && !d.ok && d.error) ? d.error : "");
+
+  const linkEl = document.getElementById("upd-release-link");
+  if (linkEl) {
+    linkEl.href = _safeReleaseHref(d && (d.release_url || d.releases_url));
+  }
+
+  const recBtn = document.getElementById("upd-recheck-btn");
+  if (recBtn) {
+    recBtn.disabled = updateCheckInFlight || (d && d.enabled === false);
+    recBtn.textContent = updateCheckInFlight ? (U.recheckingBtn || "Checking...") : (U.recheckBtn || "Check now");
+  }
+
+  const listEl = document.getElementById("upd-cmd-list");
+  if (listEl) {
+    listEl.textContent = "";
+    const cmds = (d && Array.isArray(d.commands) && d.commands.length)
+      ? d.commands
+      : [
+          { id: "cli", label: "GemBridge CLI", cmd: "gembridge upgrade", recommended: true },
+          { id: "uv_tool", label: "uv tool", cmd: "uv tool upgrade gembridge", recommended: false },
+          { id: "uvx", label: "uvx", cmd: "uvx --refresh gembridge up", recommended: false },
+          { id: "pip", label: "pip", cmd: "pip install -U gembridge", recommended: false }
+        ];
+    cmds.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "upd-cmd-row" + (item.recommended ? " is-rec" : "");
+      const info = document.createElement("div");
+      info.className = "upd-cmd-info";
+      const head = document.createElement("div");
+      head.className = "upd-cmd-head";
+      const lbl = document.createElement("span");
+      lbl.className = "upd-cmd-lbl";
+      lbl.textContent = String(item.label || item.id || "");
+      head.appendChild(lbl);
+      if (item.recommended) {
+        const tag = document.createElement("span");
+        tag.className = "pill info";
+        tag.textContent = U.recTag || "Recommended";
+        head.appendChild(tag);
+      }
+      const code = document.createElement("code");
+      code.className = "upd-cmd-code";
+      code.textContent = String(item.cmd || "");
+      code.title = String(item.cmd || "");
+      info.appendChild(head);
+      info.appendChild(code);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-sm";
+      copyBtn.dataset.action = "upd-copy-cmd";
+      copyBtn.dataset.cmd = String(item.cmd || "");
+      copyBtn.textContent = U.copyBtn || "Copy";
+
+      row.appendChild(info);
+      row.appendChild(copyBtn);
+      listEl.appendChild(row);
+    });
+  }
+}
+
+async function checkForUpdates(force, notifyToast, _retried) {
+  if (uiLocked || (updateCheckInFlight && !_retried)) return;
+  updateCheckInFlight = true;
+  const dlg = document.getElementById("update-dialog");
+  if (dlg && dlg.open) renderUpdateDialog();
+  try {
+    let data = null;
+    if (force) {
+      const r = await fetch("/_local/api/update-check", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-GemBridge-UI-CSRF": activeUiCsrf },
+        body: "{}"
+      });
+      if (r.status === 401) {
+        enterUiLoginGate(true);
+        return;
+      }
+      try { data = await r.json(); } catch (e) { data = null; }
+      if (r.status === 403 && !_retried && data && (data.error_code === "csrf_invalid" || /csrf/i.test(String(data.error || "")))) {
+        const refreshed = await refreshUiCsrfToken();
+        if (refreshed) {
+          return checkForUpdates(true, notifyToast, true);
+        }
+      }
+      if (!r.ok && (!data || typeof data !== "object")) {
+        throw new Error("HTTP " + r.status);
+      }
+    } else {
+      const r = await fetch("/_local/api/update-check", {
+        cache: "no-store",
+        credentials: "same-origin"
+      });
+      if (r.status === 401) {
+        enterUiLoginGate(true);
+        return;
+      }
+      if (r.ok) {
+        data = await r.json();
+      }
+    }
+    if (data && typeof data === "object") {
+      updateCheckData = data;
+      renderUpdatePill();
+      if (notifyToast) {
+        if (data.enabled === false) {
+          showToast(tr().upd.stateDisabled || "Update checks disabled");
+        } else if (!data.ok) {
+          showToast(data.error || (tr().upd.stateError || "Update check failed"));
+        } else if (data.update_available && data.latest_version) {
+          showToast(t("upd.toastAvailable", { ver: data.latest_version }));
+        } else if (data.latest_version) {
+          showToast(t("upd.toastUpToDate", { ver: data.latest_version }));
+        }
+      }
+    }
+  } catch (e) {
+    if (notifyToast) {
+      showToast(t("toastErr", { msg: (e && e.message) ? e.message : String(e) }));
+    }
+  } finally {
+    updateCheckInFlight = false;
+    if (dlg && dlg.open) renderUpdateDialog();
+  }
+}
+
+async function saveUpdatePreference(payload, _retried) {
+  if (uiLocked || (updateCheckInFlight && !_retried)) return;
+  updateCheckInFlight = true;
+  const dlg = document.getElementById("update-dialog");
+  if (dlg && dlg.open) renderUpdateDialog();
+  try {
+    const r = await fetch("/_local/api/update-check", {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-GemBridge-UI-CSRF": activeUiCsrf },
+      body: JSON.stringify(payload || {})
+    });
+    if (r.status === 401) {
+      enterUiLoginGate(true);
+      return;
+    }
+    let data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    if (r.status === 403 && !_retried && data && (data.error_code === "csrf_invalid" || /csrf/i.test(String(data.error || "")))) {
+      const refreshed = await refreshUiCsrfToken();
+      if (refreshed) {
+        return saveUpdatePreference(payload, true);
+      }
+    }
+    if (!r.ok) {
+      throw new Error(resolveApiError(data, r.status));
+    }
+    if (data && typeof data === "object") {
+      updateCheckData = data;
+      renderUpdatePill();
+      const U = tr().upd || {};
+      if (Object.prototype.hasOwnProperty.call(payload || {}, "skip_version")) {
+        if (payload.skip_version) {
+          showToast(t("upd.toastSkipped", { ver: payload.skip_version }));
+        } else {
+          showToast(U.toastUnskipped || "Update reminder restored");
+        }
+      } else if (Object.prototype.hasOwnProperty.call(payload || {}, "notify_level")) {
+        showToast(payload.notify_level === "minor"
+          ? (U.toastLevelMinor || "Now reminding for minor and major releases only")
+          : (U.toastLevelAll || "Now reminding for all releases"));
+      }
+    }
+  } catch (e) {
+    showToast(t("toastErr", { msg: (e && e.message) ? e.message : String(e) }));
+  } finally {
+    updateCheckInFlight = false;
+    if (dlg && dlg.open) renderUpdateDialog();
+  }
+}
+
+function openUpdateDialog() {
+  renderUpdateDialog();
+  openModal("update-dialog");
+  if (!updateCheckData && !updateCheckInFlight) {
+    checkForUpdates(false, false);
+  }
+}
 
 /* ==========================================================================
    Multi-Agent Interactive DAG Collaboration Workbench Controller (v0.13.0)

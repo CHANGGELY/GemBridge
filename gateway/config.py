@@ -187,6 +187,7 @@ ENV_UPSERT_ALLOWED_KEYS: frozenset[str] = frozenset(
         "TASK_GATEWAY_VISION_MODEL",
         "TASK_GATEWAY_VISION_API_KEY",
         "TASK_GATEWAY_VISION_AUTO",
+        "TASK_GATEWAY_CHECK_UPDATES",
     }
 )
 
@@ -661,6 +662,15 @@ HUB_EMPTY_WORKSPACE_DIRNAME = "hub_empty_workspace"
 def get_hub_only(env_map: dict[str, str] | None = None, *, home: Path | None = None) -> bool:
     """Return True when pure MCP Hub router mode (TASK_GATEWAY_HUB_ONLY) is enabled."""
     return _get_bool_flag("TASK_GATEWAY_HUB_ONLY", env_map=env_map, home=home, default=False)
+
+
+def get_check_updates(env_map: dict[str, str] | None = None, *, home: Path | None = None) -> bool:
+    """Return True when non-intrusive PyPI version checks (TASK_GATEWAY_CHECK_UPDATES) are enabled.
+
+    GemBridge NEVER auto-downloads or auto-executes updates; disabling this flag ensures
+    the local UI performs zero outbound version checks (for air-gapped / strict offline setups).
+    """
+    return _get_bool_flag("TASK_GATEWAY_CHECK_UPDATES", env_map=env_map, home=home, default=True)
 
 
 def get_hub_empty_workspace_dir(home: Path) -> Path:

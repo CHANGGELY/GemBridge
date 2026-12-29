@@ -790,6 +790,49 @@ def _strip_accidental_outer_fence(lines: list[str], *, is_markdown: bool) -> lis
     return cleaned
 
 
+def _leading_ws(line: str) -> str:
+    return line[: len(line) - len(line.lstrip(" \t"))]
+
+
+def _common_indent(lines: list[str]) -> str:
+    indents = [_leading_ws(ln) for ln in lines if ln.strip()]
+    if not indents:
+        return ""
+    prefix = indents[0]
+    for ind in indents[1:]:
+        i = 0
+        limit = min(len(prefix), len(ind))
+        while i < limit and prefix[i] == ind[i]:
+            i += 1
+        prefix = prefix[:i]
+        if not prefix:
+            break
+    return prefix
+
+
+def _realign_replace_indent(
+    orig_block: list[str],
+    search_lines: list[str],
+    replace_lines: list[str],
+) -> list[str]:
+    """Preserve matched block baseline indentation when fuzzy .strip() matching triggers."""
+    orig_min = _common_indent(orig_block)
+    search_min = _common_indent(search_lines)
+    rep_min = _common_indent(replace_lines)
+    if not orig_min and not search_min:
+        return replace_lines
+    if orig_min != search_min:
+        if rep_min == orig_min:
+            return replace_lines
+        if all((not ln.strip()) or ln.startswith(search_min) for ln in replace_lines):
+            cut = len(search_min)
+            return [(orig_min + ln[cut:]) if ln.strip() else "" for ln in replace_lines]
+        return replace_lines
+    if orig_min and not rep_min:
+        return [(orig_min + ln) if ln.strip() else "" for ln in replace_lines]
+    return replace_lines
+
+
 def _apply_search_replace_hunk(content: str, search_lines: list[str], replace_lines: list[str]) -> tuple[str, bool]:
     nl = "\r\n" if "\r\n" in content else "\n"
     norm_content = content.replace("\r\n", "\n")
@@ -813,7 +856,12 @@ def _apply_search_replace_hunk(content: str, search_lines: list[str], replace_li
             matches.append(idx)
     if len(matches) == 1:
         m0 = matches[0]
-        new_lines = c_lines[:m0] + replace_lines + c_lines[m0 + win_len :]
+        aligned_replace = _realign_replace_indent(
+            c_lines[m0 : m0 + win_len],
+            search_lines,
+            replace_lines,
+        )
+        new_lines = c_lines[:m0] + aligned_replace + c_lines[m0 + win_len :]
         updated = "\n".join(new_lines)
         return (updated.replace("\n", "\r\n") if nl == "\r\n" else updated), True
 
@@ -1910,7 +1958,7 @@ class CollabAutoRunner:
                 {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "gembridge-collab-runner", "version": "0.14.1"},
+                    "clientInfo": {"name": "gembridge-collab-runner", "version": "0.14.2"},
                 },
             )
             if proc.stdin is not None:
@@ -1975,6 +2023,8 @@ class CollabAutoRunner:
                 if vres["exit_code"] != 0:
                     heal_reason = f"Verification command `{v_cmd}` failed with exit code {vres['exit_code']}:\n{vres['output'][:3000]}"
 
+            reply_md2 = ""
+            patch_res2: dict[str, Any] | None = None
             if heal_reason and not run_state.stop_requested and (deadline - time.monotonic()) > 20.0:
                 self._set_phase(run_state, "self_healing", f"1-turn auto-repair ({acc_used})", status="running")
                 self._append_output(
@@ -2007,6 +2057,33 @@ class CollabAutoRunner:
                     )
                 if patch_res2["summary"]:
                     summary_txt = patch_res2["summary"]
+
+            any_applied = bool(patch_res["applied_files"]) or bool(patch_res2 and patch_res2["applied_files"])
+            if not any_applied:
+                r1_clean = self._redact((reply_md or "").strip())
+                r2_clean = self._redact((reply_md2 or "").strip())
+                parts = [p for p in (r1_clean, r2_clean) if p]
+                if len(parts) == 2 and parts[1] != parts[0]:
+                    full_reply = f"{parts[0]}\n\n---\n\n{parts[1]}"
+                    primary_reply = parts[1] if len(parts[1]) >= len(parts[0]) else parts[0]
+                elif parts:
+                    full_reply = parts[0]
+                    primary_reply = parts[0]
+                else:
+                    full_reply = ""
+                    primary_reply = ""
+                if full_reply:
+                    try:
+                        worktree_ops.save_handoff_file(
+                            home_dir=home_dir,
+                            task_id=run_state.task_id,
+                            filename="agent-reply.md",
+                            content_bytes=(full_reply + "\n").encode("utf-8", errors="replace")[: 512 * 1024],
+                        )
+                    except Exception:
+                        pass
+                    if not summary_txt:
+                        summary_txt = primary_reply[:1200]
 
             if summary_txt:
                 (ho_dir / "agent-summary.md").write_text(summary_txt + "\n", encoding="utf-8")
@@ -2191,12 +2268,15 @@ class CollabAutoRunner:
 
         summary_txt = explicit_summary.strip()
         if not summary_txt:
-            summary_md = ho_dir / "agent-summary.md"
-            if summary_md.is_file() and not summary_md.is_symlink():
-                try:
-                    summary_txt = summary_md.read_text(encoding="utf-8", errors="replace").strip()[:1200]
-                except OSError:
-                    summary_txt = ""
+            for cand_name in ("agent-summary.md", "agent-reply.md"):
+                cand_md = ho_dir / cand_name
+                if cand_md.is_file() and not cand_md.is_symlink():
+                    try:
+                        summary_txt = cand_md.read_text(encoding="utf-8", errors="replace").strip()[:1200]
+                    except OSError:
+                        summary_txt = ""
+                    if summary_txt:
+                        break
         if not summary_txt:
             tail_lines = [
                 ln.strip()
@@ -2396,7 +2476,7 @@ class CollabAutoRunner:
                     {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {},
-                        "clientInfo": {"name": "gembridge-ai-judge", "version": "0.14.1"},
+                        "clientInfo": {"name": "gembridge-ai-judge", "version": "0.14.2"},
                     },
                 )
                 if proc.stdin is not None:

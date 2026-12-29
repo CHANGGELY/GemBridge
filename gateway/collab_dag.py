@@ -1327,10 +1327,16 @@ class CollabDagManager:
                 conn.execute("BEGIN IMMEDIATE;")
                 try:
                     criteria = json.loads(row["criteria_json"] or "[]")
-                    if ev.get("changed_files"):
+                    verify_rc = row["verify_exit_code"]
+                    verify_ok = verify_rc is None or int(verify_rc) == 0
+                    if ev.get("changed_files") and verify_ok:
                         for c_item in criteria:
                             if isinstance(c_item, dict):
                                 c_item["passed"] = True
+                    elif not verify_ok:
+                        for c_item in criteria:
+                            if isinstance(c_item, dict):
+                                c_item["passed"] = False
                     eff_summary = sum_clean or str(row["summary"] or "") or f"Edited {len(ev.get('changed_files', []))} files in isolated worktree."
                     hist = json.loads(row["history_json"] or "[]")
                     hist.append(

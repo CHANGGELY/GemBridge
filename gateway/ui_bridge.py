@@ -36,6 +36,7 @@ from . import local_ui
 from . import mcp_server
 from . import office_ops
 from . import project_identity
+from . import updater
 from . import vision_bridge
 from . import worktree_ops
 from .context import _UNSET, GatewayContext
@@ -2875,9 +2876,82 @@ def build_ui_bridge(ctx: GatewayContext) -> list[Route]:
                 headers=_LOCAL_NO_STORE,
             )
 
+    def _is_update_check_enabled() -> bool:
+        if not bool(getattr(ctx, "check_updates", True)):
+            return False
+        return cfg.get_check_updates(home=ctx.home_dir)
+
+    async def handle_local_update_check(request: Request) -> Response:
+        blocked, _peer_str = _guard_local_control_with_peer(
+            ctx, request, require_csrf=False, allow_bearer=True, allow_csrf=False
+        )
+        if blocked is not None:
+            return blocked
+        res = await asyncio.to_thread(
+            updater.check_for_ui,
+            current_version=mcp_server.MCP_SERVER_VERSION,
+            home_dir=ctx.home_dir,
+            force=False,
+            enabled_override=_is_update_check_enabled(),
+        )
+        return JSONResponse(res, status_code=200, headers=_LOCAL_NO_STORE)
+
+    async def handle_local_update_recheck(request: Request) -> Response:
+        blocked, peer_str = _guard_local_control_with_peer(
+            ctx, request, require_csrf=True, allow_bearer=True, allow_csrf=True
+        )
+        if blocked is not None:
+            return blocked
+        body, err_resp = await _read_optional_local_json(request, max_bytes=16 * 1024)
+        if err_resp is not None:
+            return err_resp
+        assert body is not None
+
+        has_pref_change = ("skip_version" in body) or ("notify_level" in body)
+        if has_pref_change:
+            try:
+                await asyncio.to_thread(
+                    updater.update_preferences,
+                    home_dir=ctx.home_dir,
+                    skip_version=body.get("skip_version") if "skip_version" in body else None,
+                    notify_level=body.get("notify_level") if "notify_level" in body else None,
+                )
+            except ValueError as exc:
+                return JSONResponse({"ok": False, "error": ctx.redact(str(exc))}, status_code=400, headers=_LOCAL_NO_STORE)
+            want_force = bool(body.get("force", False))
+        else:
+            want_force = bool(body.get("force", True))
+
+        res = await asyncio.to_thread(
+            updater.check_for_ui,
+            current_version=mcp_server.MCP_SERVER_VERSION,
+            home_dir=ctx.home_dir,
+            force=want_force,
+            enabled_override=_is_update_check_enabled(),
+        )
+        audit_event(
+            ctx,
+            peer_str,
+            "POST",
+            "/_local/api/update-check",
+            200,
+            {
+                "enabled": bool(res.get("enabled", False)),
+                "force": want_force,
+                "pref_update": has_pref_change,
+                "update_available": bool(res.get("update_available", False)),
+                "latest_version": str(res.get("latest_version") or ""),
+                "notify_level": str(res.get("notify_level") or "all"),
+                "skipped_version": str(res.get("skipped_version") or ""),
+            },
+        )
+        return JSONResponse(res, status_code=200, headers=_LOCAL_NO_STORE)
+
     extra_local_routes = [
         Route("/_local/api/onboarding", handle_local_onboarding, methods=["POST"]),
         Route("/_local/api/runtime-url", handle_local_runtime_url, methods=["POST"]),
+        Route("/_local/api/update-check", handle_local_update_check, methods=["GET"]),
+        Route("/_local/api/update-check", handle_local_update_recheck, methods=["POST"]),
         Route("/_local/api/oauth/pairing-code", handle_local_pairing_code, methods=["POST"]),
         Route("/_local/api/oauth/grants/{family_id}/alias", handle_local_oauth_grant_alias, methods=["POST"]),
         Route("/_local/api/oauth/grants/{family_id}/profile", handle_local_oauth_grant_profile, methods=["POST"]),

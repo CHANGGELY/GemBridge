@@ -113,7 +113,7 @@ def _init_git_repo(repo_dir: Path) -> str:
         cwd=str(repo_dir),
         check=True,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
     )
     return head.stdout.strip()
 
@@ -511,7 +511,7 @@ class TestCollabFirstPrinciplesUxV0131(unittest.TestCase):
                 self.assertEqual(res_before["dag_summary"]["queued_count"], 1)
 
                 runner.start_task_run(dag_mgr=store.dag, home_dir=home, task_id=tid)
-                for _ in range(100):
+                for _ in range(250):
                     snap = runner.get_run_snapshot(tid, include_output=False)
                     if snap and snap["status"] in ("succeeded", "failed", "stopped"):
                         break
@@ -592,7 +592,7 @@ class TestCollabFirstPrinciplesUxV0131(unittest.TestCase):
             res = subprocess.run(
                 [node, "--check", str(UI_ASSETS_DIR / "app.js")],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=10,
                 check=False,
             )

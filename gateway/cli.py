@@ -46,12 +46,14 @@ if __package__ in (None, ""):
     from gateway import doctor
     from gateway import mcp_server
     from gateway import service as svc
+    from gateway import updater
 else:
     from . import __version__ as _PKG_VERSION
     from . import config as cfg
     from . import doctor
     from . import mcp_server
     from . import service as svc
+    from . import updater
 
 IS_WIN = sys.platform == "win32"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -179,14 +181,33 @@ def _fetch_local_overview(port: int) -> dict | None:
     return None
 
 
-def _resolve_tunnel_mode(requested: str, *, configured_public_url: str = "") -> str:
+def _resolve_tunnel_mode(
+    requested: str,
+    *,
+    configured_public_url: str = "",
+    explicit_public_url: bool = False,
+    target_port: int = 0,
+) -> str:
     if requested != "auto":
         return requested
-    # Respect a configured custom public origin (BYO reverse proxy: Nginx/Caddy/frp)
-    # instead of hijacking or overwriting it with Tailscale Funnel / cloudflared.
-    if cfg.is_custom_public_url(configured_public_url):
+    # Explicit --public-url always implies --tunnel none (including custom .ts.net origins),
+    # and saved custom reverse-proxy domains (Nginx/Caddy/frp) are never hijacked.
+    if explicit_public_url or cfg.is_custom_public_url(configured_public_url):
         return "none"
     if _is_tailscale_funnel_available():
+        active_port = _detect_active_funnel_port()
+        if (
+            active_port is not None
+            and target_port > 0
+            and active_port != target_port
+            and _probe_port_state(active_port) != "free"
+        ):
+            print(
+                f"[WARN] Tailscale Funnel is already proxying live port {active_port}; "
+                f"refusing to hijack it for port {target_port} under '--tunnel auto'. "
+                f"Pass '--tunnel funnel' explicitly to move Funnel to port {target_port}."
+            )
+            return "quick" if shutil.which("cloudflared") else "none"
         return "funnel"
     if shutil.which("cloudflared"):
         return "quick"
@@ -452,6 +473,37 @@ def _detect_tailscale_url() -> str:
     except Exception:
         pass
     return ""
+
+
+_FUNNEL_PROXY_PORT_RE = re.compile(r"proxy\s+https?://(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)", re.IGNORECASE)
+
+
+def _detect_active_funnel_port() -> int | None:
+    """Return the local port currently proxied by an active Tailscale Funnel, or None."""
+    ts = shutil.which("tailscale")
+    if not ts:
+        return None
+    try:
+        proc = subprocess.run(
+            [ts, "funnel", "status"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        combined = f"{proc.stdout}\n{proc.stderr}"
+        if proc.returncode != 0 or "funnel on" not in combined.lower():
+            return None
+        m = _FUNNEL_PROXY_PORT_RE.search(combined)
+        if m:
+            p = int(m.group(1))
+            if 1 <= p <= 65535:
+                return p
+    except Exception:
+        pass
+    return None
 
 
 def _is_tailscale_funnel_available() -> bool:
@@ -1239,7 +1291,12 @@ def _run_up(args: argparse.Namespace) -> int:
         configured_public_url = cfg.normalize_public_url(raw_cfg_pub)
     except ValueError:
         configured_public_url = ""
-    tunnel_mode = _resolve_tunnel_mode(args.tunnel, configured_public_url=configured_public_url)
+    tunnel_mode = _resolve_tunnel_mode(
+        args.tunnel,
+        configured_public_url=configured_public_url,
+        explicit_public_url=has_public_url_arg,
+        target_port=port,
+    )
     if probe_host != "127.0.0.1" and tunnel_mode in ("funnel", "quick"):
         print(
             f"[WARN] Binding to specific interface {eff_bind_host} disables 127.0.0.1:{port}, which "
@@ -1552,6 +1609,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_svc.add_argument("--task-name", default=svc.DEFAULT_TASK_NAME, help=f"Service / task name (default: {svc.DEFAULT_TASK_NAME})")
     p_svc.add_argument("--dry-run", action="store_true", help="Preview changes without modifying OS services")
 
+    p_upg = sub.add_parser("upgrade", help="Check PyPI for newer GemBridge releases and upgrade explicitly")
+    p_upg.add_argument("--check", action="store_true", help="Only check PyPI for updates without upgrading")
+    p_upg.add_argument("--dry-run", action="store_true", help="Preview upgrade command and service restart plan without executing")
+    p_upg.add_argument("-y", "--yes", action="store_true", help="Skip confirmation prompt (required in non-interactive shells)")
+    p_upg.add_argument("--version", default="", help="Install a specific PyPI version (e.g. 0.14.2)")
+    p_upg.add_argument("--index-url", default="", help="Custom HTTPS package index URL (e.g. https://pypi.org/simple)")
+    p_upg.add_argument("--no-restart", action="store_true", help="Do not stop/restart an installed OS background service")
+    p_upg.add_argument("--skip", nargs="?", const="__LATEST__", default=None, help="Ignore update reminders for the current latest version (or a specific X.Y.Z version)")
+    p_upg.add_argument("--unskip", action="store_true", help="Clear any skipped version and restore update reminders")
+    p_upg.add_argument("--notify-level", choices=("all", "minor"), default=None, help="Set update notification level: 'all' (major+minor+patch) or 'minor' (skip patch bumps)")
+    p_upg.add_argument("--task-name", default=svc.DEFAULT_TASK_NAME, help=f"Service / task name (default: {svc.DEFAULT_TASK_NAME})")
+    p_upg.add_argument("--home", default="", help="Control-plane home dir (default: ~/.local-agent-gateway)")
+    p_upg.add_argument("--json", action="store_true", help="Output update check or upgrade result as JSON")
+
     p_tok = sub.add_parser("token", help="Copy TASK_GATEWAY_TOKEN to clipboard without printing it")
     p_tok.add_argument("--home", default="", help="Control-plane home dir (default: ~/.local-agent-gateway)")
 
@@ -1668,6 +1739,8 @@ def main(argv: list[str] | None = None) -> None:
                 dry_run=args.dry_run,
             )
         )
+    if args.cmd == "upgrade":
+        sys.exit(updater.run_upgrade_cli(args))
     if args.cmd == "token":
         home_dir = Path(args.home).expanduser().resolve() if args.home else cfg.resolve_home()
         env_file = home_dir / "gateway.env"

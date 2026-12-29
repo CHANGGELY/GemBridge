@@ -161,8 +161,9 @@ __CONSOLE_CSS__
           <option value="ko">한국어</option>
         </select>
       </div>
+      <button type="button" class="rail-update-pill" id="rail-update-pill" data-action="open-update-dialog" hidden></button>
       <div class="rail-meta">
-        <span class="brand-ver" id="rail-ver">__SHORT_VERSION__</span>
+        <button type="button" class="brand-ver rail-ver-btn" id="rail-ver" data-action="open-update-dialog">__SHORT_VERSION__</button>
         <span id="rail-lock-note">Loopback</span>
         <span class="mono" id="rail-sync">--:--:--</span>
       </div>
@@ -1344,6 +1345,51 @@ __CONSOLE_CSS__
   <div class="cad-list" id="cad-list"></div>
   <div class="dlg-actions">
     <button type="button" class="btn btn-primary" id="cad-close" data-action="close-dialog" data-dialog="connect-agents-dialog" autofocus>Done</button>
+  </div>
+</dialog>
+
+<!-- Dialog 13: Version & Update Check -->
+<dialog id="update-dialog" class="dlg-wide" closedby="any" aria-labelledby="upd-title">
+  <h2 id="upd-title">GemBridge Updates</h2>
+  <p class="dlg-sub" id="upd-sub">GemBridge never auto-downloads or runs updates silently. Review new releases and run an explicit upgrade command whenever you are ready.</p>
+  <div class="upd-status-card" id="upd-status-card">
+    <div class="upd-ver-row">
+      <div class="upd-ver-col">
+        <span class="upd-ver-lbl" id="upd-cur-lbl">Installed</span>
+        <span class="mono upd-ver-val" id="upd-cur-val">__SHORT_VERSION__</span>
+      </div>
+      <span class="upd-ver-arrow" aria-hidden="true">&#8594;</span>
+      <div class="upd-ver-col">
+        <span class="upd-ver-lbl" id="upd-lat-lbl">Latest on PyPI</span>
+        <span class="mono upd-ver-val" id="upd-lat-val">--</span>
+      </div>
+      <span class="pill" id="upd-state-pill">Checking...</span>
+    </div>
+    <div class="upd-meta-line" id="upd-meta-line"></div>
+  </div>
+  <div class="upd-whatsnew-card" id="upd-whatsnew-wrap" hidden>
+    <div class="upd-whatsnew-head" id="upd-whatsnew-head">What's new</div>
+    <ul class="upd-whatsnew-list" id="upd-whatsnew-list"></ul>
+  </div>
+  <div class="upd-prefs-row" id="upd-prefs-row">
+    <div class="upd-pref-group">
+      <span class="upd-pref-lbl" id="upd-level-lbl">Remind me for</span>
+      <div class="seg" role="group" id="upd-level-seg" aria-label="Update notification level">
+        <button type="button" data-action="upd-set-level" data-level="all" id="upd-lvl-all" aria-pressed="true">All versions</button>
+        <button type="button" data-action="upd-set-level" data-level="minor" id="upd-lvl-minor" aria-pressed="false">Minor &amp; major only</button>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sm" id="upd-skip-btn" data-action="upd-toggle-skip" hidden>Skip this version</button>
+  </div>
+  <div class="dlg-err" id="upd-err"></div>
+  <div class="upd-cmds-wrap" id="upd-cmds-wrap">
+    <div class="upd-cmds-head" id="upd-cmds-head">Upgrade commands (click to copy)</div>
+    <div class="upd-cmd-list" id="upd-cmd-list"></div>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" class="btn" id="upd-recheck-btn" data-action="recheck-update">Check now</button>
+    <a class="btn" id="upd-release-link" href="https://github.com/mingzi206-gh/GemBridge/releases" target="_blank" rel="noopener noreferrer">Release notes</a>
+    <button type="button" class="btn btn-primary" id="upd-close-btn" data-action="close-dialog" data-dialog="update-dialog" autofocus>Close</button>
   </div>
 </dialog>
 
